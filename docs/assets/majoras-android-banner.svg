@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="440" viewBox="0 0 1280 440" role="img" aria-labelledby="title desc">
+  <title id="title">Majora's Mask 3D · Android</title>
+  <desc id="desc">Una luna dorada en un reloj ornamental sobre un bosque nocturno morado. Ilustración vectorial original del proyecto.</desc>
+  <defs>
+    <linearGradient id="sky" x2="1" y2="1"><stop stop-color="#101e27"/><stop offset=".52" stop-color="#251d44"/><stop offset="1" stop-color="#553064"/></linearGradient>
+    <radialGradient id="halo"><stop stop-color="#c7a86b" stop-opacity=".23"/><stop offset="1" stop-color="#a28cde" stop-opacity="0"/></radialGradient>
+    <linearGradient id="moon" x2=".7" y2="1"><stop stop-color="#fff0bc"/><stop offset=".56" stop-color="#d9bf86"/><stop offset="1" stop-color="#a47e56"/></linearGradient>
+    <linearGradient id="gold" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1280" y2="0"><stop stop-color="#8c704a"/><stop offset=".48" stop-color="#e5cd90"/><stop offset="1" stop-color="#8c704a"/></linearGradient>
+    <pattern id="stars" width="173" height="113" patternUnits="userSpaceOnUse">
+      <circle cx="17" cy="23" r="1" fill="#efe1b5" opacity=".5"/><circle cx="109" cy="79" r=".8" fill="#ddd4f0" opacity=".4"/>
+      <path d="M145 20v8m-4-4h8" stroke="#d6b97f" stroke-width=".7" opacity=".35"/>
+    </pattern>
+    <g id="tick"><path d="M1040 42v14" stroke="#e3c989" stroke-width="2"/></g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1280v440H0z"/>
+  <path fill="url(#stars)" d="M0 0h1280v360H0z"/>
+  <ellipse cx="1040" cy="205" rx="300" ry="280" fill="url(#halo)"/>
+  <!-- Original clock and lunar ornament; no embedded game imagery. -->
+  <g fill="none" stroke="#cbb47d">
+    <circle cx="1040" cy="205" r="181" opacity=".16"/><circle cx="1040" cy="205" r="163" opacity=".56"/><circle cx="1040" cy="205" r="148" opacity=".25"/>
+    <path d="M1040 14v20m0 342v20M849 205h20m342 0h20" opacity=".6"/>
+    <path d="m1040 7 5 7-5 7-5-7zm0 382 5 7-5 7-5-7zM842 205l7-5 7 5-7 5zm382 0 7-5 7 5-7 5z" opacity=".7"/>
+  </g>
+  <g>
+    <use href="#tick"/><use href="#tick" transform="rotate(30 1040 205)"/><use href="#tick" transform="rotate(60 1040 205)"/>
+    <use href="#tick" transform="rotate(90 1040 205)"/><use href="#tick" transform="rotate(120 1040 205)"/><use href="#tick" transform="rotate(150 1040 205)"/>
+    <use href="#tick" transform="rotate(180 1040 205)"/><use href="#tick" transform="rotate(210 1040 205)"/><use href="#tick" transform="rotate(240 1040 205)"/>
+    <use href="#tick" transform="rotate(270 1040 205)"/><use href="#tick" transform="rotate(300 1040 205)"/><use href="#tick" transform="rotate(330 1040 205)"/>
+  </g>
+  <circle cx="1040" cy="205" r="119" fill="url(#moon)"/>
+  <g fill="#856b55" opacity=".16">
+    <circle cx="1001" cy="156" r="26"/><circle cx="1092" cy="223" r="36"/><circle cx="1014" cy="262" r="21"/>
+    <circle cx="1085" cy="148" r="13"/><circle cx="959" cy="206" r="10"/><circle cx="1057" cy="289" r="9"/>
+  </g>
+  <g fill="none" stroke="#f6e4af" opacity=".28">
+    <path d="M985 143q-21 21 0 38m87 15q-29 17-11 48m-65 7q-9 12 2 23" stroke-width="3"/><circle cx="1040" cy="205" r="110"/>
+  </g>
+  <!-- Layered forest silhouette. -->
+  <path d="M0 360Q160 290 330 353T650 348T940 361T1280 330V440H0Z" fill="#15282c" opacity=".75"/>
+  <g fill="#0e1b25" opacity=".9">
+    <path d="m21 230-32 99h20l-25 47h84l-24-47h19L31 230v-55h-6zM130 276l-28 82h15l-23 42h81l-22-42h15zM787 285l-29 74h16l-29 51h92l-30-51h17zM1225 233l-32 103h19l-28 51h91l-28-51h19z"/>
+    <path d="M0 401q170-38 357-8t352-2 315 6 256-15v58H0z"/>
+  </g>
+  <path d="M64 57h96m-96 0v29M64 383h96m-96 0v-29" fill="none" stroke="#cfb47a" opacity=".65"/>
+  <g font-family="Arial, Helvetica, sans-serif">
+    <text x="94" y="92" font-size="13" letter-spacing="4" fill="#cbb98f">UN PROYECTO DE LA COMUNIDAD</text>
+    <text x="90" y="184" font-family="Georgia, 'Times New Roman', serif" font-size="68" letter-spacing="1" fill="#f5eedb">MAJORA'S MASK</text>
+    <text x="94" y="240" font-size="33" letter-spacing="9" fill="#e1c78e">3D / ANDROID</text>
+    <path d="M94 267h622" stroke="url(#gold)" opacity=".7"/><path d="m728 263 4 4-4 4-4-4z" fill="#dbc18a"/>
+    <text x="94" y="309" font-size="21" fill="#e0d8e9">Un viaje de Termina al bolsillo.</text>
+    <text x="94" y="351" font-size="12" letter-spacing="2.2" fill="#b1b7bf">RECOMPILACIÓN NATIVA · ARM64 · OPENGL ES 3.2</text>
+  </g>
+  <path d="M0 438h1280" stroke="url(#gold)" stroke-width="4"/>
+</svg>

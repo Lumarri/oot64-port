@@ -1,92 +1,128 @@
-# Majora's Mask 3D — Android Port
+<div align="center">
 
-Proyecto para desarrollar un port nativo de **The Legend of Zelda: Majora's Mask 3D**, la versión de **Nintendo 3DS**, a **Android**.
+<img src="docs/assets/majoras-android-banner.svg" alt="Majora's Mask 3D para Android: luna, bosque y reloj sobre un fondo morado y dorado" width="100%">
 
-El repositorio se aloja actualmente en [`Lumarri/oot64-port`](https://github.com/Lumarri/oot64-port).
+# Majora's Mask 3D · Android
 
-## Estado
+**Un viaje de Termina al bolsillo.**
 
-La copia europea Rev 1 está verificada y extraída en local. La base nativa seleccionada es **TriAevum/Moonfall Curse `672d13f`**, fijada en [config/android-base.json](config/android-base.json). El objetivo obligatorio es **moto g24 power** (Android 14, ARM64, Mali-G52). Hay herramientas de compilación WSL, sondas ARM64 y una prueba GLES 3.2; todavía no hay APK jugable.
+Recompilación nativa de *The Legend of Zelda: Majora's Mask 3D* para Android ARM64.
 
-Primer hito ejecutado en el teléfono: **7 pruebas de servicios/cargador y la prueba gráfica GLES 3.2 pasaron**. Vulkan/NRI falló por requerir Vulkan 1.2. Los resultados y límites están en [ANDROID_NATIVE.md](docs/ANDROID_NATIVE.md#resultado-del-16-de-noviembre-de-2026).
+![Estado: en desarrollo](https://img.shields.io/badge/Estado-En_desarrollo-7655B5?style=flat-square)
+![Objetivo: moto g24 power](https://img.shields.io/badge/Objetivo-moto_g24_power-315D50?style=flat-square)
+![Arquitectura: ARM64](https://img.shields.io/badge/Android-ARM64-C6A866?style=flat-square)
+![Renderizador: OpenGL ES 3.2](https://img.shields.io/badge/Renderizador-OpenGL_ES_3.2-7655B5?style=flat-square)
 
-Avance del **17 de noviembre de 2026**, validado también en la Mali-G52 del moto:
+[Avances y pruebas](docs/ANDROID_NATIVE.md) · [Plan de desarrollo](docs/ROADMAP.md) · [Preparar Windows](docs/WINDOWS_VSCODE.md)
 
-- Seis variantes base de fragment shaders PICA generadas por TriAevum compilan y enlazan en GLES 3.2.
-- Un dibujo TEV generado devuelve los píxeles esperados.
-- Las 16 operaciones lógicas RGBA8 pasan pruebas de lectura del destino y máscaras de escritura.
-- La combinación de TEV y operaciones lógicas conserva el descarte por alfa y la profundidad explícita.
+</div>
 
-Ya hay un **APK técnico visible**, instalado y probado en el moto: muestra una
-textura animada mediante el shader TEV y el backend GLES. Pasaron pausa/regreso
-y recreación de contexto al girar el teléfono. Son datos sintéticos; el backend
-completo y el primer arranque del juego siguen pendientes.
-La [guía del APK de prueba](docs/ANDROID_WINDOW_APP.md) explica cómo compilarlo,
-instalarlo y repetir las comprobaciones.
+> **En desarrollo: todavía no hay un APK jugable.** El juego real llega a su primera orden de dibujo en el moto. La nueva sonda que conecta ese dibujo a GLES está compilada y probada con datos sintéticos en Mesa; falta ejecutarla con MM3D en el teléfono.
 
-El **módulo real de MM3D ya está compilado para ARM64** y pasó la comprobación
-del cargador upstream en el moto: ABI V2, 241 681 entradas y capacidades de
-observación de escrituras/salida. Procede de 18 751 funciones traducidas en
-local. Esta prueba no ejecuta el juego. La ROM, las fuentes traducidas y el
-módulo permanecen privados; la [guía del módulo](docs/ANDROID_TITLE_MODULE.md)
-documenta su generación, compilación y prueba.
+## La aventura hasta ahora
 
-La prueba de inicio ya **ejecuta código real desde la entrada de MM3D hasta su
-primer SVC en el moto**: 292 449 bloques, sin fallos de memoria ni instrucciones
-rechazadas. Pausar y reanudar por bloques produce los mismos registros y memoria.
-Se detiene antes de atender ese servicio CTR; todavía no arranca una escena.
+El objetivo obligatorio es el **moto g24 power**, con Android 14, ARM64 y Mali-G52. La base es **TriAevum / Moonfall Curse**, fijada en [`672d13f`](config/android-base.json). La ruta gráfica usa **OpenGL ES 3.2**: el Vulkan 1.1 del teléfono no cumple los requisitos Vulkan 1.2 del renderizador upstream.
 
-## Objetivo
+| Hito | Resultado verificado | Dónde se probó |
+| :--- | :--- | :--- |
+| Servicios y shaders | Servicios/cargador, TEV generado y las 16 operaciones lógicas RGBA8 | moto g24 power, 16–17 nov. 2026 |
+| Ventana Android | APK técnico con textura animada; pausa, regreso y recreación de contexto | moto g24 power, 17 nov. 2026; contenido sintético |
+| Módulo nativo MM3D | Módulo ARM64 real, ABI V2; 18 751 funciones traducidas localmente | Cargador en el moto |
+| Planificador e inicio CTR | Regresión corregida; 8 hilos, 1 596 servicios atendidos y 2 148 970 bloques | MM3D real en el moto, 18 nov. 2026 |
+| Primer dibujo del juego | Se alcanza la orden PICA; aquella ejecución se detuvo al necesitar el consumidor GLES | MM3D real en el moto, 18 nov. 2026 |
+| Paquetes PICA → GLES | Geometría, shaders, mipmaps, LUT, formatos nativos y capturas GPU | Pruebas sintéticas en WSL / Mesa, 10 dic. 2026 |
+| Sonda integrada del primer dibujo | Compilación ARM64 y contrato EGL con lectura de píxeles correctos | Compilada; contrato sintético en Mesa. **Prueba del juego en el moto pendiente** |
 
-Ejecutar Majora's Mask 3D en Android ARM64 (`arm64-v8a`), con controles táctiles, soporte para mandos, una interfaz adaptada al teléfono y partidas guardadas en el dispositivo.
+### El último límite confirmado en el teléfono
 
-La ruta de trabajo es la recompilación nativa: traducir localmente el código del juego y adaptarlo a un runtime Android. Los recursos del juego se obtienen de la copia local del usuario.
+**Sí pasó de `CreateAddressArbiter` (SVC `0x21`).** La ejecución real más avanzada llegó al servicio número **1 597**, un `SendSyncRequest` (SVC `0x32`) de `gsp::Gpu`, y se detuvo con este diagnóstico:
 
-## Siguiente paso
-
-Conectar el módulo MM3D y la adaptación GLES al runtime Android, con sus recursos
-locales, y cubrir los formatos y estados PICA pendientes. Su Vulkan 1.1.177 no
-cumple los requisitos del renderizador actual de TriAevum; la ruta en desarrollo
-usa OpenGL ES 3.2.
-
-El dump europeo CTR-P-AJRP coincide con la receta de Moonfall Curse. La [guía de compilación y pruebas Android](docs/ANDROID_NATIVE.md) documenta la base, comandos, resultados y límites del primer hito.
-
-Las copias de upstream se mantienen fuera de GitHub. Al integrar código, se conservarán GPL-3.0-or-later y las atribuciones de cada componente; iMMERSE/MXAO se excluirá por el alcance de su permiso upstream.
-
-## ROM y recursos
-
-La copia local verificada es **Majora's Mask 3D Europa Rev 1** (CTR-P-AJRP, programa `0004000000125600`, build 1.1.0), descifrada, en `.3ds`. Coincide con los identificadores y el SHA-256 de `code.bin` que documenta [Moonfall Curse / TriAevum](https://github.com/coccofresco/TriAevum). MM3D-PC documenta en cambio **USA v1.1** (CTR-P-AJRE): no mezclar esos requisitos.
-
-La [auditoría de la ROM y evaluación Android](docs/ROM_VERIFICATION.md) confirma también los hashes completos de ExHeader y RomFS contra la receta oficial de TriAevum `672d13f`. Esa base ya incluye una ruta Android específica para Moonfall Curse, todavía pendiente de validación en dispositivo.
-
-Para volver a extraer ExHeader, `code.bin` y RomFS (fuera de Git):
-
-```powershell
-python tools/extract_mm3d_rom.py
+```text
+TRIAEVUM_HOST_REQUEST_UNSERVED svc=0x32 pc=0x164f38 thread=4 request="SendSyncRequest:gsp::Gpu:TriggerCmdReqQueue:PICA draw requires the Android GLES consumer" detail=0xc0000
 ```
 
-La ROM, los recursos extraídos, el clon de MM3D-PC y el código generado a partir del juego se mantienen localmente, fuera de GitHub. `.gitignore` excluye `local/`, `roms/`, `extracted/`, `private/` y `generated/`, los formatos de 3DS y los archivos de extracción habituales.
+Ese resultado corresponde al **18 de noviembre**, antes de integrar la nueva sonda EGL. No hay una imagen del juego validada en el teléfono. La [guía del módulo](docs/ANDROID_TITLE_MODULE.md) conserva los resultados y límites; la [guía Android](docs/ANDROID_NATIVE.md#sonda-integrada-del-primer-dibujo) explica la integración posterior.
 
-## Plan de trabajo
+## Próximo hito
 
-Consulta [docs/ROADMAP.md](docs/ROADMAP.md) para los hitos y sus criterios de validación.
+1. Ejecutar la sonda integrada con MM3D en el moto y verificar su primer dibujo fuera de pantalla.
+2. Completar estados PICA y coherencia de memoria CPU/GPU para sostener los dibujos siguientes.
+3. Llevar el juego a la ventana Android e incorporar controles, audio y guardado.
+4. Validar escenas, estabilidad y rendimiento en el dispositivo objetivo.
 
-## Desarrollo
+El menú de inicio, la configuración, los controles táctiles y el soporte para mandos forman parte del [plan](docs/ROADMAP.md). El APK visible actual demuestra la ventana y el backend con datos sintéticos.
 
-Para trabajar desde Windows, sigue la [guía de VS Code y conexión del teléfono por ADB](docs/WINDOWS_VSCODE.md). Incluye las herramientas iniciales, el trabajo local con Codex y tareas para consultar el modelo, la versión de Android y las arquitecturas del dispositivo.
+## Taller de desarrollo
 
-Para compilar las sondas y probarlas desde PowerShell:
+La compilación nativa se realiza con **WSL / Ubuntu y Android NDK r29**. La [guía Android](docs/ANDROID_NATIVE.md#preparar-las-herramientas) documenta dependencias y preparación; la [guía de Windows](docs/WINDOWS_VSCODE.md) cubre VS Code y ADB.
+
+**Sondas de compatibilidad y renderizador:**
 
 ```powershell
 wsl -d Ubuntu -- bash tools/android/build_native.sh
 python -B tools/android/test_device.py
 ```
 
-La [guía Android](docs/ANDROID_NATIVE.md) incluye la preparación del NDK. Estas sondas no son un APK ni ejecutan el juego.
-
-Para compilar e instalar el prototipo gráfico visible (tampoco ejecuta el juego):
+**APK gráfico sintético:**
 
 ```powershell
 python -B tools/android/build_window_apk.py
 python -B tools/android/test_window_app.py --install
 ```
+
+**Sonda privada del primer dibujo de MM3D**, después de preparar el módulo y los recursos locales según la [guía del módulo](docs/ANDROID_TITLE_MODULE.md):
+
+```powershell
+wsl -d Ubuntu -- bash tools/android/build_first_draw.sh
+python -B tools/android/test_ctr.py --first-draw
+```
+
+Esta última sonda genera una captura privada fuera de pantalla; todavía no presenta el juego en la Activity. Los informes y capturas se guardan en `local/`, fuera de Git.
+
+## El mapa del proyecto
+
+| Ruta | Contenido |
+| :--- | :--- |
+| [`ports/android/renderer/`](ports/android/renderer/) | Backend GLES, formatos, recursos y consumidor de paquetes PICA |
+| [`ports/android/title_module/`](ports/android/title_module/) | Integración del módulo nativo, servicios CTR y primer dibujo |
+| [`ports/android/compat_probe/`](ports/android/compat_probe/) | Sondas y contratos con datos sintéticos |
+| [`tools/android/`](tools/android/) | Compilación, preparación local y ejecución de pruebas |
+| [`config/android-base.json`](config/android-base.json) | Commit upstream y receta de referencia |
+| [`docs/`](docs/) | Evidencias documentadas, decisiones y pasos reproducibles |
+
+<details>
+<summary><strong>Consultar las guías</strong></summary>
+
+- [Compatibilidad Android y resultados gráficos](docs/ANDROID_NATIVE.md)
+- [APK de prueba y ciclo de vida de la ventana](docs/ANDROID_WINDOW_APP.md)
+- [Módulo MM3D, servicios CTR y arranque real](docs/ANDROID_TITLE_MODULE.md)
+- [Corrección y regresión del planificador](docs/ANDROID_SCHEDULER.md)
+- [Base técnica](docs/TECHNICAL_BASE.md)
+- [Verificación de región, descifrado y hashes](docs/ROM_VERIFICATION.md)
+- [Fases y criterios de validación](docs/ROADMAP.md)
+
+</details>
+
+## Tu copia del juego permanece local
+
+La copia verificada es **Majora's Mask 3D Europa Rev 1**, descifrada: `CTR-P-AJRP`, programa `0004000000125600`, build `1.1.0`. Los hashes de `code.bin`, ExHeader y RomFS coinciden con la receta fijada de TriAevum; véase la [auditoría](docs/ROM_VERIFICATION.md). Los requisitos USA v1.1 de MM3D-PC corresponden a otra base.
+
+Para extraer los archivos desde la copia local en `roms/`:
+
+```powershell
+python tools/extract_mm3d_rom.py
+```
+
+**Este repositorio no distribuye la ROM, recursos extraídos, código traducido del juego ni el módulo binario privado.** `.gitignore` excluye `roms/`, `extracted/`, `local/`, `private/`, `generated/`, `source/`, formatos de ROM, binarios y capturas del primer dibujo. Cada persona prepara sus recursos localmente.
+
+---
+
+<div align="center">
+
+Proyecto de la comunidad, sin afiliación con Nintendo.
+
+Basado en [TriAevum / Moonfall Curse](https://github.com/coccofresco/TriAevum). Las integraciones deben conservar GPL-3.0-or-later y las atribuciones de sus componentes; iMMERSE/MXAO queda excluido por el alcance de su permiso upstream. [Licencias del renderizador](ports/android/renderer/licenses/) · [Licencias de la ventana](ports/android/window_app/licenses/)
+
+*Ilustración vectorial original para este repositorio; no contiene recursos extraídos del juego.*
+
+</div>
