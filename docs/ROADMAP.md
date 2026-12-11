@@ -28,6 +28,10 @@
 - [x] Validar ese adaptador en el moto, incluidos superficies, fills y finalizaciones (informe `device-20261117T204855650869Z.json`).
 - [x] Implementar transferencias de imagen RGBA8 y presentación GLES con rotación, escalado, bordes y transparencia; verificar píxeles en Mesa y en el moto, y compilar ARM64.
 - [ ] Adaptar PICA a GLES 3.2 y compilar el runtime Android completo para este teléfono.
+- [x] Validar en Mesa mipmaps, LUT de iluminación, atributos por instancia, formatos nativos y copias GPU inmutables; pendiente repetir en la Mali.
+- [x] Conectar paquetes PICA sintéticos al capturador de recursos, generadores, plan upstream y backend GLES; comprobar píxeles y rechazo de memoria inválida en Mesa.
+- [x] Compilar la sonda privada del arranque real con EGL y captura del primer dibujo; validar en Mesa el puente CTR, importación uniforme de VRAM e interrupciones de listas fallidas.
+- [ ] Ejecutar esa sonda con MM3D en el moto y revisar la captura privada del primer dibujo.
 - [ ] Verificar la presentación del renderizador PICA en el teléfono.
 
 Criterio de cierre: base seleccionada con compilación reproducible y evidencia de funcionamiento de sus componentes en el dispositivo de prueba.
@@ -41,6 +45,10 @@ Criterio de cierre: base seleccionada con compilación reproducible y evidencia 
 - [x] Compilar el módulo privado del juego para Android ARM64 con NDK r29 y alineación LOAD de 16 KiB.
 - [x] Cargar el módulo real mediante el cargador upstream en el moto y validar ABI V2 y 241 681 entradas, sin ejecutar el juego.
 - [x] Ejecutar el inicio real desde `0x100000` hasta el primer SVC en el moto, con presupuesto por bloques y comparación de estado tras reanudar.
+- [x] Validar servicios CTR reales, RomFS y reloj/HID neutral en el moto: 1 596 servicios antes del primer dibujo y ocho hilos, sin GPU ni observadores MM3D todavía.
+- [x] Conectar escrituras HW, máscaras y listas de estado PICA sin dibujos al frontend upstream; completar la primera transferencia de imagen mediante el host.
+- [x] Corregir la pérdida de la cesión de `SleepThread(0)` entre llamadas al runtime; verificar regresión y control original en el moto.
+- [x] Conectar el lector de memoria física para saltos de búfer PICA y alcanzar la primera orden de dibujo real.
 - [x] Mantener ROM, recursos y código derivado del juego fuera de Git.
 
 Criterio de cierre: módulo de Majora's Mask 3D y recursos locales compatibles con la misma revisión del runtime.
@@ -83,18 +91,23 @@ Criterio de cierre: recorrido de juego reproducible con interfaz, controles, son
 
 1. **Renderizador GLES — en curso.** Ya se verifican superficies, dibujos y
    texturas con datos sintéticos usando el contrato upstream. Falta conectar el
-   adaptador al despachador del runtime, ampliar los display transfers y resolver estados todavía rechazados:
-   LUT de iluminación, sombras, mipmaps, formatos de destino y referencias a
-   copias GPU. El siguiente paso es esa integración y su gestión de memoria.
+   adaptador al despachador del runtime y ampliar los display transfers. Ya pasan
+   en Mesa mipmaps, LUT, formatos nativos y copias GPU completas, además de la
+   ruta de paquetes sintéticos hasta GLES. Faltan su validación en la Mali,
+   coherencia CPU/GPU del juego, sombras, copias parciales y estados aún rechazados.
 2. **Presentación Android — en curso.** El APK técnico ya presenta una textura
    TEV animada en una superficie real y pasa pausa/reanudación y rotación.
    Faltan integración del runtime, composición de ambas pantallas y estado del
    juego durante la recreación. Cierre:
    dibujos presentados en una Activity del moto, con ciclo de vida probado.
 3. **Módulo MM3D y primer arranque — en curso.** La receta EUR Rev 1 ya está
-   generada y compilada para ARM64; su inicio ejecuta hasta el primer SVC en el
-   moto y conserva el estado al reanudar. Falta conectar los servicios CTR, el runtime, los archivos y el
-   backend GLES en el APK de desarrollo.
+   generada y compilada para ARM64; el inicio atiende 1 596 servicios, crea
+   ocho hilos y configura ambas pantallas en el moto. Se corrigió la pérdida de
+   cesiones entre llamadas al runtime. El lector PICA sigue saltos de memoria y
+   la llamada 1 597 alcanza la primera orden de dibujo. La nueva sonda EGL ya
+   conecta el consumidor y compila para ARM64; está pendiente ejecutarla con el
+   juego en el moto. Faltan los observadores MM3D y la integración
+   de los dibujos y recursos con el APK. El reloj usa entrada neutral.
    Cierre: arranque reproducible con imagen y sonido del juego en este teléfono.
 4. **Juego y rendimiento — pendiente.** Controles, guardado, recorrido jugable y
    mediciones de tiempo de cuadro, memoria y temperatura en el moto.

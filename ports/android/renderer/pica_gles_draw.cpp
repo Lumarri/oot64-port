@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "pica_gles_draw.h"
 #include "pica_gles_shader_dialect.h"
+#include "pica_gles_formats.h"
 #include "oot3d/renderer/pica_texture_decode.h"
 #include <algorithm>
 #include <cmath>
@@ -35,11 +36,35 @@ bool CoherentFetch() {
 GLenum TextureWrap(uint8_t wrap) {
     switch (wrap) {
     case 0: return GL_CLAMP_TO_EDGE;
+    case 1: throw std::runtime_error("PICA border color is absent from the texture contract");
     case 2: case 6: case 7: return GL_REPEAT;
     case 3: return GL_MIRRORED_REPEAT;
-    default: throw std::runtime_error("Border/asymmetric texture wrapping is not yet supported");
+    default: throw std::runtime_error("Unsupported PICA texture wrap mode");
     }
 }
+uint32_t MipLevelCount(const PicaTextureView& texture) {
+    if (texture.Width == 0 || texture.Height == 0) return 0;
+    uint32_t width = texture.Width, height = texture.Height, levels = 1;
+    while (width > 8 && height > 8) {
+        ++levels;
+        width >>= 1;
+        height >>= 1;
+    }
+    return std::min(levels, static_cast<uint32_t>(texture.MaxMipLevel) + 1U);
+}
+size_t EncodedMipByteSize(uint8_t format, uint32_t width, uint32_t height) {
+    static constexpr std::array<uint8_t, 14> nibbles{8,6,4,4,4,4,4,2,2,2,1,1,1,2};
+    Check(format < nibbles.size() && width > 0 && height > 0, "Unsupported PICA texture format or dimension");
+    const size_t tiledWidth = (std::max<size_t>(8, width) + 7) & ~size_t{7};
+    const size_t tiledHeight = (std::max<size_t>(8, height) + 7) & ~size_t{7};
+    return (tiledWidth * tiledHeight * nibbles[format] + 1) / 2;
+}
+GLenum MinFilter(bool minLinear, bool mipLinear, uint32_t levels) {
+    if (levels <= 1) return minLinear ? GL_LINEAR : GL_NEAREST;
+    if (mipLinear) return minLinear ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST_MIPMAP_LINEAR;
+    return minLinear ? GL_LINEAR_MIPMAP_NEAREST : GL_NEAREST_MIPMAP_NEAREST;
+}
+constexpr size_t kLightingLutEntries = 24U * 256U;
 GLuint Compile(GLenum stage, const std::string& source) {
     GLuint shader = glCreateShader(stage);
     const char* text = source.c_str();
@@ -110,6 +135,13 @@ void ValidateUniforms(GLuint program, const PicaDrawView& draw) {
                 Check(unit>=1 && unit<=3 && std::any_of(draw.Textures.begin(),draw.Textures.end(),
                     [unit](const auto& texture) { return texture.Slot==unit-1; }),
                     "Active PICA sampler has no texture at binding 1, 2 or 3");
+            } else if (type==GL_UNSIGNED_INT_SAMPLER_2D && size==1) {
+                GLint unit=0;
+                glGetUniformiv(program,glGetUniformLocation(program,name.data()),&unit);
+                if (std::string_view(name.data())=="pica_lighting_lut") {
+                    Check(unit==13 && draw.LightingLut.PackedEntries.size()==kLightingLutEntries,
+                          "Active PICA lighting LUT sampler requires packed LUT entries at binding 13");
+                } else throw std::runtime_error("PICA integer textures are not yet supported");
             } else Check(std::string_view(name.data())=="mm3d_logic_operation" && type==GL_INT && size==1,
                          "Unsupported standalone uniform or sampler type");
         }
@@ -134,41 +166,78 @@ void PicaGlesDraw::Release() {
     for (const auto& item : programs_) glDeleteProgram(item.second);
     if (vao_) glDeleteVertexArrays(1,&vao_);
     if (indices_) glDeleteBuffers(1,&indices_);
+    if (lightingLutTexture_) glDeleteTextures(1,&lightingLutTexture_);
     for (GLuint buffer : vertices_) if (buffer) glDeleteBuffers(1,&buffer);
     for (GLuint buffer : uniforms_) if (buffer) glDeleteBuffers(1,&buffer);
     for (GLuint texture : textures_) if (texture) glDeleteTextures(1,&texture);
+    for (GLuint sampler : samplers_) if (sampler) glDeleteSamplers(1,&sampler);
     AbandonContext();
 }
 
 void PicaGlesDraw::AbandonContext() {
     programs_.clear();
-    vao_=indices_=0; vertices_.fill(0); uniforms_.fill(0); textures_.fill(0);
+    vao_=indices_=lightingLutTexture_=0;
+    lightingLutHash_=0; lightingLutValid_=false;
+    vertices_.fill(0); uniforms_.fill(0); textures_.fill(0);
+    samplers_.fill(0);
 }
 
-bool PicaGlesDraw::Submit(const PicaDrawView& draw, GlesRenderTarget& target, std::string* error) {
+bool PicaGlesDraw::Submit(const PicaDrawView& draw, GlesRenderTarget& target,
+                          std::string* error, const TextureLookup& gpuTextures) {
     if (error) error->clear();
     try {
         Check(target.Framebuffer() && target.Width()==draw.FramebufferWidth && target.Height()==draw.FramebufferHeight,
               "PICA target extent mismatch");
-        Check(draw.FramebufferColorFormat==0 && draw.FramebufferDepthFormat==3,
-              "Initial GLES draw path requires RGBA8 and depth24/stencil8");
-        Check(draw.FragmentOperationMode==0 && draw.LightingLut.PackedEntries.empty(),
-              "Lighting LUT uploads and shadow producers are not yet supported");
-        std::array<std::vector<uint8_t>,3> decodedTextures;
+        Check(target.ColorFormat()==PicaColorStorage(draw.FramebufferColorFormat) &&
+              target.DepthFormat()==PicaDepthStorage(draw.FramebufferDepthFormat),
+              "PICA target storage format mismatch");
+        Check(!draw.Stencil.Enabled || draw.FramebufferDepthFormat==3,"PICA stencil requires a stencil attachment");
+        Check(draw.FragmentOperationMode==0,
+              "Shadow image producers (FragmentOperationMode != 0) are not yet supported");
+        Check(draw.LightingLut.PackedEntries.empty() || draw.LightingLut.PackedEntries.size()==kLightingLutEntries,
+              "Invalid PICA lighting LUT size");
+        struct DecodedTexture {
+            GLuint GpuTexture = 0;
+            uint32_t MipLevels = 1;
+            std::vector<std::vector<uint8_t>> Levels;
+        };
+        std::array<DecodedTexture,3> decodedTextures;
         std::array<bool,3> textureSlots{};
         for (const auto& texture : draw.Textures) {
             Check(texture.Slot<3 && !textureSlots[texture.Slot],"Invalid or duplicate texture slot");
             textureSlots[texture.Slot]=true;
-            Check(texture.NativeType==0 && texture.CopyReferences.empty(),"Only CPU-owned ordinary 2D textures are supported");
-            Check(texture.Width>0 && texture.Height>0 && texture.Width<=1024 && texture.Height<=1024,
-                  "Initial streaming textures must have dimensions 1..1024");
-            Check(texture.MinMipLevel==0 && texture.MaxMipLevel==0 && texture.LodBiasRaw==0,
-                  "Mip chains and LOD bias are not yet supported");
             TextureWrap(texture.NativeWrapS); TextureWrap(texture.NativeWrapT);
-            std::string decodeError;
-            if (!Oot3d::Renderer::DecodePicaTextureRgba8(texture.NativeFormat,texture.Width,texture.Height,
-                    texture.NativeBytes,decodedTextures[texture.Slot],&decodeError))
-                throw std::runtime_error("PICA texture decode: "+decodeError);
+            Check(texture.NativeType==0,"Only ordinary 2D textures and captured GPU targets are supported");
+            Check(texture.Width>0 && texture.Height>0 && texture.Width<=1024 && texture.Height<=1024,
+                  "Streaming textures must have dimensions 1..1024");
+            Check(texture.LodBiasRaw==0,"PICA LOD bias requires GLES shader adaptation");
+            auto& out = decodedTextures[texture.Slot];
+            if (!texture.CopyReferences.empty()) {
+                Check(texture.MinMipLevel==0 && texture.MaxMipLevel==0,
+                      "Captured GPU textures do not have mip chains");
+                out.GpuTexture = gpuTextures ? gpuTextures(texture) : 0;
+                Check(out.GpuTexture!=0,"GPU copy texture reference is missing or unsupported");
+                continue;
+            }
+            const uint32_t mipLevels = MipLevelCount(texture);
+            Check(mipLevels>0 && texture.MinMipLevel<mipLevels,"Invalid PICA texture mip range");
+            out.MipLevels = mipLevels;
+            out.Levels.resize(mipLevels);
+            size_t offset = 0;
+            for (uint32_t level=0;level<mipLevels;++level) {
+                const uint16_t mipWidth = static_cast<uint16_t>(std::max(1, static_cast<int>(texture.Width) >> level));
+                const uint16_t mipHeight = static_cast<uint16_t>(std::max(1, static_cast<int>(texture.Height) >> level));
+                const size_t levelBytes = EncodedMipByteSize(texture.NativeFormat, mipWidth, mipHeight);
+                Check(offset<=texture.NativeBytes.size() && levelBytes<=texture.NativeBytes.size()-offset,
+                      "PICA texture mip chain is truncated");
+                std::string decodeError;
+                if (!Oot3d::Renderer::DecodePicaTextureRgba8(
+                        texture.NativeFormat, mipWidth, mipHeight,
+                        texture.NativeBytes.subspan(offset, levelBytes),
+                        out.Levels[level], &decodeError))
+                    throw std::runtime_error("PICA texture decode: "+decodeError);
+                offset += levelBytes;
+            }
         }
         Check(draw.ScissorMode==0 || draw.ScissorMode==3,"Unsupported PICA scissor mode");
         Check(draw.UiFrameExtensionY==1.0f,"UI frame expansion is not yet supported");
@@ -189,7 +258,7 @@ bool PicaGlesDraw::Submit(const PicaDrawView& draw, GlesRenderTarget& target, st
         Check(draw.ViewportWidth>0 && draw.ViewportHeight>0,"Empty PICA viewport");
         std::array<const PicaVertexBindingView*,16> bindings{};
         for (const auto& b : draw.VertexBindings) {
-            Check(b.Binding<16 && !bindings[b.Binding] && b.ByteStride && !b.PerInstance,
+            Check(b.Binding<16 && !bindings[b.Binding] && b.ByteStride,
                   "Unsupported or duplicate vertex binding");
             bindings[b.Binding]=&b;
         }
@@ -219,15 +288,17 @@ bool PicaGlesDraw::Submit(const PicaDrawView& draw, GlesRenderTarget& target, st
             locations[a.Location]=true;
             const auto& b=*bindings[a.Binding];
             const size_t end=a.ByteOffset+a.ComponentCount*scalarBytes[static_cast<unsigned>(a.Format)];
-            Check(end<=b.ByteStride && static_cast<uint64_t>(largest)*b.ByteStride+end<=b.Bytes.size(),
+            const size_t maxBytes=b.PerInstance ? end : static_cast<uint64_t>(largest)*b.ByteStride+end;
+            Check(end<=b.ByteStride && maxBytes<=b.Bytes.size(),
                   "Vertex/index data would read beyond the uploaded buffer");
         }
         Check(glGetError()==GL_NO_ERROR,"Pre-existing GLES error before PICA draw");
         const bool logic=!draw.Blend.Enabled && draw.LogicOperation!=PicaLogicOperation::Copy;
+        Check(!logic || draw.FramebufferColorFormat==0,"PICA color logic currently requires RGBA8 storage");
         ProgramKey key{std::string(draw.VertexShaderSource),std::string(draw.FragmentShaderSource),logic};
         auto found=programs_.find(key);
         if (found==programs_.end()) {
-            Check(programs_.size()<64,"Initial GLES program cache limit reached");
+            Check(programs_.size()<2048,"GLES program cache limit reached");
             GLuint program=BuildProgram(draw,logic);
             try {
                 ValidateUniforms(program,draw);
@@ -244,9 +315,10 @@ bool PicaGlesDraw::Submit(const PicaDrawView& draw, GlesRenderTarget& target, st
             glGenVertexArrays(1,&vao_); glGenBuffers(1,&indices_);
             glGenBuffers(vertices_.size(),vertices_.data()); glGenBuffers(uniforms_.size(),uniforms_.data());
             glGenTextures(textures_.size(),textures_.data());
+            glGenSamplers(samplers_.size(),samplers_.data());
         }
         glBindVertexArray(vao_);
-        for (GLuint i=0;i<16;++i) glDisableVertexAttribArray(i);
+        for (GLuint i=0;i<16;++i) { glDisableVertexAttribArray(i); glVertexAttribDivisor(i,0); }
         for (const auto& b : draw.VertexBindings) {
             glBindBuffer(GL_ARRAY_BUFFER,vertices_[b.Binding]);
             glBufferData(GL_ARRAY_BUFFER,b.Bytes.size(),b.Bytes.data(),GL_STREAM_DRAW);
@@ -256,6 +328,7 @@ bool PicaGlesDraw::Submit(const PicaDrawView& draw, GlesRenderTarget& target, st
             glBindBuffer(GL_ARRAY_BUFFER,vertices_[a.Binding]);
             glVertexAttribPointer(a.Location,a.ComponentCount,scalarTypes[static_cast<unsigned>(a.Format)],GL_FALSE,
                                   b.ByteStride,reinterpret_cast<void*>(static_cast<uintptr_t>(a.ByteOffset)));
+            glVertexAttribDivisor(a.Location,b.PerInstance?1:0);
             glEnableVertexAttribArray(a.Location);
         }
         const std::span<const uint8_t> payloads[]={draw.VertexUniformBytes,draw.FragmentUniformBytes};
@@ -271,16 +344,51 @@ bool PicaGlesDraw::Submit(const PicaDrawView& draw, GlesRenderTarget& target, st
         glPixelStorei(GL_UNPACK_ROW_LENGTH,0); glPixelStorei(GL_UNPACK_SKIP_ROWS,0); glPixelStorei(GL_UNPACK_SKIP_PIXELS,0);
         for (const auto& texture : draw.Textures) {
             const GLuint unit=1+texture.Slot;
+            const auto& decoded = decodedTextures[texture.Slot];
             glActiveTexture(GL_TEXTURE0+unit);
-            glBindSampler(unit,0);
-            glBindTexture(GL_TEXTURE_2D,textures_[texture.Slot]);
-            glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,texture.Width,texture.Height,0,GL_RGBA,GL_UNSIGNED_BYTE,
-                         decodedTextures[texture.Slot].data());
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_BASE_LEVEL,0); glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,0);
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,texture.MinLinear?GL_LINEAR:GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,texture.MagLinear?GL_LINEAR:GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,TextureWrap(texture.NativeWrapS));
-            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,TextureWrap(texture.NativeWrapT));
+            const GLuint sampler=samplers_[texture.Slot];
+            glBindSampler(unit,sampler);
+            if (decoded.GpuTexture!=0) {
+                glBindTexture(GL_TEXTURE_2D,decoded.GpuTexture);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_BASE_LEVEL,0);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,0);
+                glSamplerParameteri(sampler,GL_TEXTURE_MIN_FILTER,texture.MinLinear?GL_LINEAR:GL_NEAREST);
+            } else {
+                glBindTexture(GL_TEXTURE_2D,textures_[texture.Slot]);
+                for (uint32_t level=0;level<decoded.MipLevels;++level) {
+                    const GLsizei mipWidth = std::max<GLsizei>(1, static_cast<GLsizei>(texture.Width) >> level);
+                    const GLsizei mipHeight = std::max<GLsizei>(1, static_cast<GLsizei>(texture.Height) >> level);
+                    glTexImage2D(GL_TEXTURE_2D,static_cast<GLint>(level),GL_RGBA8,mipWidth,mipHeight,0,
+                                 GL_RGBA,GL_UNSIGNED_BYTE,decoded.Levels[level].data());
+                }
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_BASE_LEVEL,static_cast<GLint>(texture.MinMipLevel));
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,static_cast<GLint>(decoded.MipLevels-1U));
+                glSamplerParameteri(sampler,GL_TEXTURE_MIN_FILTER,
+                                MinFilter(texture.MinLinear,texture.MipLinear,decoded.MipLevels));
+            }
+            // Sampler objects keep two slots sampling one GPU version independent.
+            glSamplerParameteri(sampler,GL_TEXTURE_MAG_FILTER,texture.MagLinear?GL_LINEAR:GL_NEAREST);
+            glSamplerParameteri(sampler,GL_TEXTURE_WRAP_S,TextureWrap(texture.NativeWrapS));
+            glSamplerParameteri(sampler,GL_TEXTURE_WRAP_T,TextureWrap(texture.NativeWrapT));
+        }
+        if (!draw.LightingLut.PackedEntries.empty()) {
+            if (!lightingLutTexture_) glGenTextures(1,&lightingLutTexture_);
+            glActiveTexture(GL_TEXTURE0+13);
+            glBindSampler(13,0);
+            glBindTexture(GL_TEXTURE_2D,lightingLutTexture_);
+            if (!lightingLutValid_ || !draw.LightingLut.ContentHashAvailable ||
+                lightingLutHash_!=draw.LightingLut.ContentHash) {
+                glTexImage2D(GL_TEXTURE_2D,0,GL_R32UI,256,24,0,GL_RED_INTEGER,GL_UNSIGNED_INT,
+                             draw.LightingLut.PackedEntries.data());
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_BASE_LEVEL,0);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,0);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+                lightingLutHash_=draw.LightingLut.ContentHash;
+                lightingLutValid_=draw.LightingLut.ContentHashAvailable;
+            }
         }
         if (logic) glUniform1i(glGetUniformLocation(program,"mm3d_logic_operation"),static_cast<GLint>(draw.LogicOperation));
         glBindFramebuffer(GL_FRAMEBUFFER,target.Framebuffer());

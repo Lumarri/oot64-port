@@ -75,9 +75,22 @@ void main() {
     auto bad=transfer; bad.MaterializeGuest=true; invalid(bad);
     bad=transfer; bad.RenderTargetCapture=true; invalid(bad);
     bad=transfer; bad.TextureCopyBytes=128; invalid(bad);
-    for (uint32_t flags : {8u,0x10000u,0x100u,0x1000u,0x80000000u,0x3000000u,2u,32u}) {
+    for (uint32_t flags : {4u,8u,0x10000u,0x700u,0x7000u,0x80000000u,0x3000000u}) {
         bad=transfer; bad.Flags=flags; invalid(bad);
     }
+    // RGBA8 -> RGB8 must materialize an opaque color image.
+    auto validFormat=transfer; validFormat.Flags=0x1000u|32u; validFormat.Present=false;
+    transferOk(validFormat);
+    PicaDisplayTransferView capture;
+    capture.RenderTargetNamespace=9; capture.CompletionId=77; capture.AfterDrawSubmissionId=1;
+    capture.InputPhysicalAddress=0x700000; capture.OutputPhysicalAddress=0x700000;
+    capture.InputWidth=32; capture.InputHeight=64; capture.RenderTargetCapture=true;
+    capture.OutputWidth=32; capture.OutputHeight=64;
+    transferOk(capture);
+    Require(backend.CapturedTargetCount()==1,"RenderTargetCapture did not snapshot target");
+    // Restore original snapshot at 0x900000 for remaining assertions.
+    transfer.Present=false; transferOk(transfer); transfer.Present=true;
+    saved=backend.FindDisplay(9,0x900000);
     bad=transfer; bad.InputWidth=31; invalid(bad);
     bad=transfer; bad.OutputHeight=0; invalid(bad);
     bad=transfer; bad.OutputPhysicalAddress=0x700000; invalid(bad);

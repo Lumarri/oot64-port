@@ -124,7 +124,9 @@ void main() { pica_color = primary * uniforms.multiplier; }
     draw.FragmentUniformBytes={}; rejected(); draw.FragmentUniformBytes=bytes(multiplier);
     attribute.Location=1; rejected(); attribute.Location=0;
     draw.ScissorMode=1; rejected(); draw.ScissorMode=0;
-    draw.FramebufferColorFormat=2; rejected(); draw.FramebufferColorFormat=0;
+    draw.FramebufferColorFormat=5; rejected();
+    draw.FramebufferColorFormat=1; rejected(); // Declared format must match actual storage.
+    draw.FramebufferColorFormat=0;
     draw.Topology=PicaTopology::GeometryShader; rejected(); draw.Topology=PicaTopology::TriangleList;
     const PicaTextureView texture{};
     draw.Textures={&texture,1}; rejected(); draw.Textures={};
@@ -187,12 +189,70 @@ void main() { pica_color = texture(pica_texture0,gl_FragCoord.xy / 64.0 * unifor
     sampled.NativeFormat=13; sampled.NativeBytes=etc;
     clear(); submit(); TargetPixel(32,32,{2,2,2,0});
     sampled.NativeFormat=0; sampled.NativeBytes={}; rejected(); sampled.NativeBytes=tiled;
-    sampled.NativeWrapS=1; rejected(); sampled.NativeWrapS=0;
-    sampled.MaxMipLevel=1; rejected(); sampled.MaxMipLevel=0;
+    sampled.NativeWrapS=1; rejected(); // Border color is not carried by this upstream contract.
+    sampled.NativeWrapS=4; rejected(); sampled.NativeWrapS=0;
+    // Mipmap chain (16x16 + 8x8) and truncated mip chain rejection.
+    const auto textureFragment=draw.FragmentShaderSource;
+    draw.FragmentShaderSource=R"glsl(#version 450
+layout(set=0,binding=1) uniform sampler2D pica_texture0;
+layout(location=0) out vec4 pica_color;
+void main() { pica_color=textureLod(pica_texture0,vec2(0.5),1.0); }
+)glsl";
+    std::vector<uint8_t> mipChain(16*16*4 + 8*8*4, 255);
+    for (size_t i=16*16*4;i<mipChain.size();i+=4) {
+        mipChain[i+1]=0; mipChain[i+3]=0; // Green level 1; white level 0.
+    }
+    sampled.Width=sampled.Height=16; sampled.MaxMipLevel=1; sampled.NativeBytes=mipChain;
+    clear(); submit(); TargetPixel(32,32,{0,255,0,255});
+    sampled.MinMipLevel=2; rejected(); sampled.MinMipLevel=0;
+    sampled.LodBiasRaw=1; rejected(); sampled.LodBiasRaw=0;
+    sampled.NativeBytes=std::span<const uint8_t>(mipChain).first(16*16*4); rejected();
+    sampled.Width=sampled.Height=8; sampled.MaxMipLevel=0; sampled.NativeBytes=tiled;
+    draw.FragmentShaderSource=textureFragment;
     sampled.NativeType=2; rejected(); sampled.NativeType=0;
     const PicaTextureCopyReference copy{};
     sampled.CopyReferences={&copy,1}; rejected(); sampled.CopyReferences={};
     draw.Textures={}; rejected();
+    // Per-instance vertex binding + Lighting LUT at unit 13.
+    const std::array<float,4> perInstanceColor{0,1,0,1};
+    const std::array<PicaVertexBindingView,2> instancedBindings{
+        PicaVertexBindingView{0,16,false,bytes(positions)},
+        PicaVertexBindingView{1,16,true,bytes(perInstanceColor)}
+    };
+    const std::array<PicaVertexAttributeView,2> instancedAttributes{
+        PicaVertexAttributeView{0,0,PicaVertexFormat::Float,4,0},
+        PicaVertexAttributeView{1,1,PicaVertexFormat::Float,4,0}
+    };
+    std::vector<uint32_t> lutEntries(24*256, 0x00000FFFU);
+    draw.VertexShaderSource=R"glsl(#version 450
+layout(location=0) in vec4 pica_input;
+layout(location=1) in vec4 pica_inst_color;
+layout(location=0) out vec4 primary;
+void main() { primary=pica_inst_color; vec4 pica_position=pica_input; gl_Position=vec4(pica_position.x,pica_position.y,-pica_position.z,pica_position.w); }
+)glsl";
+    draw.FragmentShaderSource=R"glsl(#version 450
+layout(location=0) in vec4 primary;
+layout(set=0,binding=13) uniform usampler2D pica_lighting_lut;
+layout(location=0) out vec4 pica_color;
+void main() {
+    uint raw = texelFetch(pica_lighting_lut, ivec2(0, 0), 0).r;
+    float s = float(raw & 0xFFFu) / 4095.0;
+    pica_color = vec4(primary.rgb * s, 1.0);
+}
+)glsl";
+    draw.Indexed=false; draw.BaseVertex=0; draw.VertexCount=3;
+    draw.VertexBindings=instancedBindings; draw.VertexAttributes=instancedAttributes;
+    draw.LightingLut.PackedEntries=lutEntries;
+    draw.LightingLut.ContentHashAvailable=true; draw.LightingLut.ContentHash=10;
+    clear(); submit(); TargetPixel(32,32,{0,255,0,255});
+    lutEntries[0]=0; draw.LightingLut.ContentHash=11;
+    clear(); submit(); TargetPixel(32,32,{0,0,0,255});
+    lutEntries[0]=0xFFF; draw.LightingLut.ContentHashAvailable=false;
+    clear(); submit(); TargetPixel(32,32,{0,255,0,255});
+    draw.LightingLut.PackedEntries=std::span<const uint32_t>(lutEntries).first(256); rejected();
+    draw.LightingLut={};
+    draw.VertexBindings={&binding,1}; draw.VertexAttributes={&attribute,1};
+    binding.Bytes=bytes(indexedPositions); draw.Indexed=true; draw.BaseVertex=1;
     // End-to-end controlled packet: real upstream fragment generator + packed
     // uniforms + tiled native texture + indexed geometry through Submit().
     Oot3dNativeGame::Oot3dPicaGeneratedFragmentShader generated;
@@ -236,6 +296,8 @@ void main() {
     glBindFramebuffer(GL_FRAMEBUFFER,0);
     TestPicaBackend(draw);
     TestPicaTransfers(draw);
+    TestPicaFormats(draw);
+    TestPicaGpuCopies(draw);
     TestContextRecreation(draw);
     glDisable(GL_SCISSOR_TEST); glDisable(GL_DEPTH_TEST); glDisable(GL_STENCIL_TEST);
     glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);

@@ -18,3 +18,4 @@ cmake --build "$build_dir" --parallel 2
 # This deliberately uses software rendering: it cannot qualify Mali hardware.
 ctest --test-dir "$build_dir" --verbose \
     2>&1 | tee "$root/local/android-logs/gles-host.log"
+python3 "$root/tools/android/record_gles_host.py" "$build_dir"

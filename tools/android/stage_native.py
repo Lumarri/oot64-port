@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 FILES = {
     'mm3d_gles_probe': 'compat/mm3d_gles_probe',
+    'mm3d_first_draw_contract': 'compat/mm3d_first_draw_contract',
     'native_presentation_policy_tests': 'native_presentation_policy_tests',
     'triaevum_android_nri_probe': 'triaevum_android_nri_probe',
     'triaevum_runtime_layout_tests': 'abi/triaevum_runtime_layout_tests',

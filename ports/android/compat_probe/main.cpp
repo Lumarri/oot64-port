@@ -61,6 +61,8 @@ static GLuint Program(std::initializer_list<GLuint> shaders) {
 #include "render_target_probe.h"
 #include "pica_backend_probe.h"
 #include "pica_transfer_probe.h"
+#include "pica_resource_probe.h"
+#include "pica_pipeline_probe.h"
 #include "context_recreation_probe.h"
 #include "pica_draw_probe.h"
 
@@ -150,6 +152,7 @@ void main() { value = 0x4d4d3344u; }
         TestRenderTargets();
         TestPicaLogic();
         TestPicaDrawContract();
+        TestPicaPacketPipeline();
         std::cout << "{\"renderer\":" << std::quoted(reinterpret_cast<const char*>(glGetString(GL_RENDERER)))
                   << ",\"gles\":" << std::quoted(reinterpret_cast<const char*>(glGetString(GL_VERSION)))
                   << ",\"ext_shader_framebuffer_fetch\":" << (HasExtension("GL_EXT_shader_framebuffer_fetch") ? "true" : "false")
@@ -164,6 +167,10 @@ void main() { value = 0x4d4d3344u; }
                      "\"owned_targets_depth_stencil_resize_blit\":true,"
                      "\"upstream_pica_draw_contract\":true,"
                      "\"pica_native_texture_upload_sampling\":true,"
+                     "\"pica_mip_level_readback\":true,\"pica_lighting_lut_updates\":true,"
+                     "\"pica_native_attachment_formats\":15,\"pica_immutable_gpu_copy_sampling\":true,"
+                     "\"pica_packet_resource_plan_gles_readback\":true,"
+                     "\"pica_gsp_frontend_draw_irq\":true,"
                      "\"generated_tev_textured_draw_contract\":true,"
                      "\"runtime_backend_targets_fills_completions\":true,"
                      "\"display_transfer_rotation_scaling_overlay\":true,"

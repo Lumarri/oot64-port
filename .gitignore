@@ -28,6 +28,7 @@ seeddb.bin
 /extracted/
 /private/
 /generated/
+first-draw*.ppm
 
 # Android / Gradle
 .gradle/

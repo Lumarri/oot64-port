@@ -24,6 +24,7 @@ CASES = [
     ('empty_title_rejection', 'oot3d_native_direct_aot_tests', ['triaevum_probe_empty_title.so', '--expect-empty']),
     ('nri_device', 'triaevum_android_nri_probe', []),
     ('gles32_draw_and_compute', 'mm3d_gles_probe', []),
+    ('first_draw_bridge_contract', 'mm3d_first_draw_contract', []),
 ]
 
 

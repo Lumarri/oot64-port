@@ -38,6 +38,14 @@ target_include_directories(mm3d_pica_generator SYSTEM PUBLIC
     "${TRIAEVUM_SOURCE_DIR}/tools/triaevum_release/vendor/include")
 target_link_libraries(mm3d_gles_renderer PUBLIC mm3d_pica_generator)
 target_link_libraries(mm3d_gles_probe PRIVATE mm3d_gles_renderer)
+include(../renderer/pica_pipeline.cmake)
+target_link_libraries(mm3d_gles_probe PRIVATE mm3d_pica_pipeline)
+add_executable(mm3d_first_draw_contract first_draw_contract.cpp
+    ../title_module/ctr_pica_bridge.cpp ../title_module/ctr_gles_first_draw.cpp
+    ../renderer/egl_probe_context.cpp)
+target_include_directories(mm3d_first_draw_contract PRIVATE ../title_module)
+target_compile_options(mm3d_first_draw_contract PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(mm3d_first_draw_contract PRIVATE mm3d_pica_pipeline)
 if(MM3D_HOST_GLES_PROBE)
     if(ANDROID OR NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
         message(FATAL_ERROR "The host probe requires Linux without the Android toolchain")
@@ -49,9 +57,15 @@ if(MM3D_HOST_GLES_PROBE)
     add_test(NAME synthetic_pica_gles COMMAND mm3d_gles_probe)
     set_tests_properties(synthetic_pica_gles PROPERTIES
         ENVIRONMENT "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1" TIMEOUT 60)
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/first-draw-contract")
+    add_test(NAME synthetic_first_draw_bridge COMMAND mm3d_first_draw_contract)
+    set_tests_properties(synthetic_first_draw_bridge PROPERTIES
+        ENVIRONMENT "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1" TIMEOUT 60
+        WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/first-draw-contract")
 else()
     target_link_libraries(mm3d_gles_renderer PUBLIC EGL GLESv3)
     target_link_options(mm3d_gles_probe PRIVATE -Wl,-z,max-page-size=16384)
+    target_link_options(mm3d_first_draw_contract PRIVATE -Wl,-z,max-page-size=16384)
 endif()
 if(MM3D_BUILD_WINDOW_APP)
     if(MM3D_HOST_GLES_PROBE OR NOT ANDROID)

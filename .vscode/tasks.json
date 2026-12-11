@@ -2,6 +2,38 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "MM3D: compilar sonda privada del primer dibujo GLES",
+      "type": "process",
+      "command": "wsl",
+      "args": ["-d", "Ubuntu", "--", "bash", "tools/android/build_first_draw.sh"],
+      "problemMatcher": ["$gcc"],
+      "options": { "cwd": "${workspaceFolder}" }
+    },
+    {
+      "label": "MM3D: capturar primer dibujo real fuera de pantalla en USB",
+      "type": "process",
+      "command": "python",
+      "args": ["-B", "tools/android/test_ctr.py", "--first-draw"],
+      "problemMatcher": [],
+      "options": { "cwd": "${workspaceFolder}" }
+    },
+    {
+      "label": "MM3D: compilar regresion del planificador sin ROM",
+      "type": "process",
+      "command": "wsl",
+      "args": ["-d", "Ubuntu", "--", "bash", "tools/android/build_scheduler.sh"],
+      "problemMatcher": ["$gcc"],
+      "options": { "cwd": "${workspaceFolder}" }
+    },
+    {
+      "label": "MM3D: probar planificador y control original en USB",
+      "type": "process",
+      "command": "python",
+      "args": ["-B", "tools/android/test_scheduler.py"],
+      "problemMatcher": [],
+      "options": { "cwd": "${workspaceFolder}" }
+    },
+    {
       "label": "MM3D: compilar modulo privado ARM64",
       "type": "process",
       "command": "wsl",
@@ -22,6 +54,30 @@
       "type": "process",
       "command": "python",
       "args": ["-B", "tools/android/test_startup.py"],
+      "problemMatcher": [],
+      "options": { "cwd": "${workspaceFolder}" }
+    },
+    {
+      "label": "MM3D: probar inicio real con servicios CTR en USB",
+      "type": "process",
+      "command": "python",
+      "args": ["-B", "tools/android/test_ctr.py"],
+      "problemMatcher": [],
+      "options": { "cwd": "${workspaceFolder}" }
+    },
+    {
+      "label": "MM3D: validar inicio antes del primer dibujo en USB",
+      "type": "process",
+      "command": "python",
+      "args": ["-B", "tools/android/test_ctr.py", "--svc-limit", "1596"],
+      "problemMatcher": [],
+      "options": { "cwd": "${workspaceFolder}" }
+    },
+    {
+      "label": "MM3D: ampliar inicio CTR a 256 SVC en USB",
+      "type": "process",
+      "command": "python",
+      "args": ["-B", "tools/android/test_ctr.py", "--svc-limit", "256"],
       "problemMatcher": [],
       "options": { "cwd": "${workspaceFolder}" }
     },

@@ -433,9 +433,163 @@ cero fallos de memoria e instrucciones rechazadas. Al reanudar con presupuestos
 de bloques coinciden los registros y el contenido de memoria con la ejecución
 continua. Evidencia privada: `local/android-logs/startup-20261117T220115943912Z.json`.
 
-Esta ruta es independiente del APK sintético y no usa GPU ni RomFS en el
-dispositivo. Falta unir los servicios y el planificador CTR, los observadores
-MM3D, recursos y backend GLES para avanzar hacia el primer arranque con imagen.
+Esta prueba inicial es independiente del APK sintético y no usa GPU ni RomFS
+en el dispositivo. Una segunda ruta ya usa los servicios y el planificador CTR
+upstream. La [corrección del planificador](ANDROID_SCHEDULER.md) resuelve la
+pérdida de `SleepThread(0)` al alcanzar el presupuesto de una transición. La
+regresión sin ROM pasa en el moto y el control original reproduce el fallo.
+
+El arranque real pasa **1 596 servicios, ocho hilos y 2 148 970 bloques**, sin
+fallos de memoria, instrucciones rechazadas o fallback. Configura ambos
+framebuffers, completa siete listas PICA de estado y sigue cuatro saltos de
+búfer con la vista de memoria física upstream. El host ejecuta una DMA, dos
+comandos de relleno y dos transferencias de imagen. Evidencia privada:
+`local/android-logs/ctr-20261118T162558203001Z.json`.
+
+Al ampliar la prueba, la llamada **1 597** alcanza una orden real de dibujo
+y se rechaza porque falta el consumidor GLES; la ejecución termina con salida
+1 y conserva ese límite en el informe, sin anunciar trabajo GPU completado.
+Evidencia: `local/android-logs/ctr-20261118T162450427505Z.json`.
+La sonda mantiene reloj/HID neutral y un registro vacío de observadores.
+Faltan los observadores/parches MM3D del producto y la integración de planes con
+GLES. Todavía no presenta el juego ni usa sensores físicos; el host visible
+sigue separado.
+
+## Ruta de paquetes PICA a GLES: 10 de diciembre de 2026
+
+La ruta `PicaGlesPacketConsumer` ya toma un `Oot3dPicaDrawPacket`, captura sus
+recursos con `Oot3dNativePicaSubmissionQueue`, construye el plan upstream y
+lo envía al backend GLES mediante el adaptador upstream. Las funciones del
+plan conservan el nombre Vulkan, pero este subconjunto no crea dispositivos
+Vulkan ni usa NRI o SDL.
+
+**PASS en Mesa/llvmpipe, fuera de pantalla y con datos sintéticos.** Evidencia:
+`local/android-logs/gles-host-20261210T223938942708Z.json`, campo
+`pica_packet_resource_plan_gles_readback: true`. El informe declara
+`device_test: false` y guarda hashes de la sonda y las fuentes de integración.
+La prueba comprueba píxeles verdes, cambia los uniforms del mismo programa y
+comprueba píxeles rojos. Después captura una textura tiled y comprueba que una
+actualización en la misma dirección cambia sus píxeles de rojo a azul. Una
+dirección de geometría fuera del mapa se rechaza sin contar otro dibujo;
+después del fallo se exige recrear el consumidor.
+
+La primera llamada de la prueba pasa por una lista GSP real del frontend
+upstream: carga programa, swizzle y uniforms, dispara el dibujo y solicita P3D.
+Se recoge una interrupción post-dibujo del consumidor. Una segunda lista con
+geometría inválida no publica esa interrupción. Campo de evidencia:
+`pica_gsp_frontend_draw_irq: true`. La finalización acredita trabajo GLES
+aceptado y copia de sus payloads, como el contrato GL upstream; no es una
+medición de GPU inactiva. El host debe recoger las interrupciones del consumidor
+junto a las de listas sin dibujo que conserva el frontend.
+
+La misma sonda compila para Android ARM64 con NDK r29 y segmentos LOAD de
+16 KiB. El ejecutable preparado tiene 20 620 944 bytes y SHA-256
+`d45046c078e5300a0737d3881d39ddc98491e2a05c11c4316bd5ca6a53d56707`.
+Inventario: `local/android-native-stage/manifest.json`. No se ejecutó en el
+moto durante esta continuación: ADB no tenía un dispositivo conectado.
+
+Se conservaron y revisaron las ampliaciones de Antigravity. Pasan además:
+
+- Mipmap de nivel 1 con color distinto al nivel base, y rechazo de cadenas truncadas.
+- LUT de iluminación entera, actualización con un nuevo hash y actualización sin hash.
+- Atributos por instancia para los valores predeterminados de PICA.
+- Cinco formatos de color por tres formatos de profundidad: almacenamiento GLES
+  correspondiente, cuantización/alpha y rellenos de color/profundidad comprobados.
+- Capturas GPU inmutables, aislamiento por namespace, referencias completas,
+  muestreo de una misma captura con dos samplers distintos y liberación de versiones.
+- Rechazo de una transferencia sin superficie de origen, de identidades de copia
+  incompatibles y de rellenos empaquetados que no equivalen a un valor uniforme.
+
+El compilador de vértices upstream incluye un catálogo pretraducido de **OoT3D**.
+Esta ruta diagnóstica prepara copias de compilación verificadas por SHA-256 que
+excluyen ese catálogo, los artefactos SPIR-V del título y su política de sombras.
+El checkout fijado permanece intacto. El bytecode sintético se traduce con el
+decompilador upstream durante la ejecución. Esto no instala los observadores ni
+las políticas MM3D que necesita el producto.
+
+El decompilador usa `{fmt} 11.2.0` en modo de cabeceras. El archivo descargado está
+fijado por SHA-256 `bc23066d87ab3168f27cef3e97d545fa63314f5c79df5ea444d41d56f962c6af`.
+Las copias adaptadas se generan en el directorio de compilación, fuera del repo.
+Su licencia se conserva en `ports/android/renderer/licenses/fmt-LICENSE.txt`.
+
+Continúan rechazándose el color de borde (ausente del contrato de textura), LOD
+bias, productores de sombras, copias GPU parciales, copias volteadas y escrituras
+GPU hacia RAM. Las operaciones lógicas siguen limitadas a RGBA8. Los rellenos
+representables como un valor uniforme se aplican en GLES; el host conserva la
+responsabilidad de actualizar la RAM y publicar las interrupciones.
+
+La sonda integrada de la sección siguiente ya instala el consumidor en un host
+EGL. Queda reproducir el primer paquete real en el moto y resolver la coherencia
+de los recursos antes de continuar los comandos del juego. El APK visible sigue
+usando la demostración sintética anterior. **No hay una nueva ejecución del juego
+en el moto ni una imagen del juego presentada.**
+
+Para repetir la prueba de software:
+
+```powershell
+wsl -d Ubuntu -- bash tools/android/test_gles_host.sh
+```
+
+## Sonda integrada del primer dibujo
+
+`mm3d_first_draw_probe` combina el inicio real de MM3D, servicios CTR, lector de
+memoria física, consumidor de paquetes y un contexto EGL GLES 3.2 fuera de
+pantalla. El bucle usa el mismo presupuesto por SVC de la sonda anterior. Se
+detiene después del primer dibujo aceptado y su lectura de píxeles; no ejecuta
+comandos GSP posteriores ni otro dibujo de esa lista. Todavía no es un host de
+juego ni una Activity que presente sus pantallas.
+
+Antes de crear un destino GLES lee sus attachments de la RAM invitada. La
+importación inicial admite solamente contenido uniforme verificado en todos sus
+píxeles. Por ejemplo, una VRAM azul se conserva fuera de una zona dibujada en
+verde. Si hay contenido no uniforme o memoria sin mapear, la sonda falla con un
+error explícito; no sustituye ese estado por un borrado inventado. La importación
+completa y la coherencia CPU/GPU siguen pendientes.
+
+El puente publica P3D solamente si la lista completa fue aceptada. Si una lista
+dibujó una vez y luego falla, conserva ese dato en el diagnóstico pero retira
+tanto las interrupciones previas como las posteriores al dibujo. El resultado
+global sigue siendo FAIL, incluso si existe una captura parcial para depuración.
+
+**Verificación disponible: software y compilación, sin nueva prueba en el moto.**
+
+- Pasan `synthetic_pica_gles` y `synthetic_first_draw_bridge` en Mesa. Evidencia:
+  `local/android-logs/gles-host-20261210T235858828300Z.json`, `device_test: false`.
+  La segunda prueba usa el puente y la sesión EGL de la sonda real, con datos
+  sintéticos: comprueba los píxeles de la captura, importación inicial, P3D,
+  rechazo de VRAM no uniforme y retirada de dos IRQ de una lista incompleta.
+- Pasan cuatro pruebas del ejecutor Python con **ADB simulado**: captura correcta,
+  archivo truncado, número de dibujos incorrecto y captura parcial con salida de
+  fallo. Estas pruebas no detectan ni usan un teléfono.
+- La sonda privada compila con NDK r29: 31 405 888 bytes, SHA-256
+  `0fbe3f7f278a1db5601545bf1817746c257566d76efe6c5ceff78e4e5423c1c0`,
+  LOAD de 16 KiB. Inventario de seis entradas:
+  `local/android-first-draw-stage/manifest.json`. RomFS se verificó otra vez contra
+  la receta fijada y permanece en `extracted/`; el módulo privado no se regeneró.
+- El contrato sin ROM también compila para ARM64 y está en el inventario de
+  sondas nativas, ahora con 13 archivos. No se ejecutó en la Mali en esta fase.
+
+Preparar y ejecutar cuando el moto esté conectado:
+
+```powershell
+wsl -d Ubuntu -- bash tools/android/build_first_draw.sh
+python -B tools/android/test_ctr.py --first-draw --reuse-report local/android-logs/ctr-20261118T162558203001Z.json
+```
+
+`--first-draw` usa por defecto un límite de 4 096 SVC para alcanzar la primera
+orden de dibujo. La sonda CPU anterior conserva su límite predeterminado de 64.
+El ejecutor reutiliza entradas antiguas solamente después de comprobar hashes y
+crea un directorio remoto y guardado de diagnóstico nuevos.
+
+La captura nativa en orientación vertical se descarga como
+`local/android-logs/first-draw-<UTC>.ppm`, con informe separado del mismo nombre
+en `.json`. Se comprueban cabecera, tamaño y SHA-256 local/remoto. El informe
+declara `presented_in_window: false` y `private_game_derived: true`. Una captura
+completamente negra puede ser el primer dibujo válido; no acredita un menú ni
+una escena visible. Los archivos permanecen fuera de Git y del APK sintético.
+
+La última prueba real en el moto sigue siendo la del 18 de noviembre: el nuevo
+código y sus pruebas de Mesa no cambian esa evidencia histórica.
 
 ## Resultado del 16 de noviembre de 2026
 
